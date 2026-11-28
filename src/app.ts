@@ -3,6 +3,7 @@ import express, {
   type Request,
   type Response,
 } from "express";
+import globalErrorHandler from "./middleware/globalErrorHandler";
 
 const app: Application = express();
 
@@ -18,4 +19,5 @@ app.get("/", (req: Request, res: Response) => {
   });
 });
 
+app.use(globalErrorHandler);
 export default app;
