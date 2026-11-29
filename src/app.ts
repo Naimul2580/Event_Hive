@@ -4,6 +4,7 @@ import express, {
   type Response,
 } from "express";
 import globalErrorHandler from "./middleware/globalErrorHandler";
+import { userRoute } from "./modules/auth/auth.routes";
 
 const app: Application = express();
 
@@ -18,6 +19,8 @@ app.get("/", (req: Request, res: Response) => {
     author: "Naimul",
   });
 });
+
+app.use("/api/v1/auth", userRoute);
 
 app.use(globalErrorHandler);
 export default app;
