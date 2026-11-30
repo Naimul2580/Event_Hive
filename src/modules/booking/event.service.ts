@@ -1,0 +1,77 @@
+import { pool } from "../../db";
+import AppError from "../../utils/appError";
+
+interface CreateEventPayload {
+  title?: string;
+  description?: string;
+  category?: string;
+  date?: string;
+  location?: string;
+  total_seats?: number;
+  price?: number;
+}
+
+const createEvent = async (
+  organizerId: number,
+  payload: CreateEventPayload,
+) => {
+  const { title, description, category, date, location, total_seats, price } =
+    payload;
+
+  if (
+    typeof title !== "string" ||
+    !title.trim() ||
+    typeof description !== "string" ||
+    !description.trim() ||
+    typeof category !== "string" ||
+    !category.trim() ||
+    typeof date !== "string" ||
+    !date.trim() ||
+    typeof location !== "string" ||
+    !location.trim() ||
+    typeof total_seats !== "number" ||
+    typeof price !== "number"
+  ) {
+    throw new AppError(400, "All event fields are required with valid types");
+  }
+
+  if (!Number.isInteger(total_seats) || total_seats <= 0) {
+    throw new AppError(400, "total_seats must be a positive integer");
+  }
+
+  if (price < 0) {
+    throw new AppError(400, "price cannot be negative");
+  }
+
+  const parsedDate = new Date(date);
+  if (Number.isNaN(parsedDate.getTime())) {
+    throw new AppError(400, "Invalid event date format");
+  }
+
+  const result = await pool.query(
+    `
+    INSERT INTO events (
+    title, description, category, date, location,
+    total_seats, available_seats, price, organizer_id
+    )
+    VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
+    RETURNING *
+    `,
+    [
+      title.trim(),
+      description.trim(),
+      category.trim(),
+      parsedDate.toISOString(),
+      location.trim(),
+      total_seats,
+      price,
+      organizerId,
+    ],
+  );
+
+  return result.rows[0];
+};
+
+export const eventService = {
+  createEvent,
+};
