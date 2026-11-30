@@ -11,6 +11,11 @@ interface CreateEventPayload {
   price?: number;
 }
 
+interface EventQueryParams {
+  search?: string;
+  category?: string;
+}
+
 const createEvent = async (
   organizerId: number,
   payload: CreateEventPayload,
@@ -72,6 +77,44 @@ const createEvent = async (
   return result.rows[0];
 };
 
+const getAllEvents = async (query: EventQueryParams) => {
+  const conditions: string[] = [];
+  const values: unknown[] = [];
+
+  if (typeof query.search === "string" && query.search.trim()) {
+    values.push(`%${query.search.trim()}%`);
+    conditions.push(
+      `(e.title ILIKE $${values.length} OR e.location ILIKE $${values.length})`,
+    );
+  }
+
+  if (typeof query.category === "string" && query.category.trim()) {
+    values.push(query.category.trim());
+    conditions.push(`e.category ILIKE $${values.length}`);
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  const result = await pool.query(
+    `SELECT
+       e.*,
+       json_build_object(
+         'id', u.id,
+         'name', u.name,
+         'email', u.email
+       ) AS organizer
+     FROM events e
+     JOIN users u ON e.organizer_id = u.id
+     ${whereClause}
+     ORDER BY e.date ASC`,
+    values,
+  );
+
+  return result.rows;
+};
+
 export const eventService = {
   createEvent,
+  getAllEvents,
 };
