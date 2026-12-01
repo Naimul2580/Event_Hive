@@ -16,6 +16,16 @@ interface EventQueryParams {
   category?: string;
 }
 
+interface UpdateEventPayload {
+  title?: string | null;
+  description?: string | null;
+  category?: string | null;
+  date?: string | null;
+  location?: string | null;
+  total_seats?: number | null;
+  price?: number | null;
+}
+
 const createEvent = async (
   organizerId: number,
   payload: CreateEventPayload,
@@ -140,8 +150,95 @@ const getSingleEvent = async (eventId: number) => {
   return result.rows[0];
 };
 
+const updateEvent = async (
+  eventId: number,
+  organizerId: number,
+  payload: UpdateEventPayload,
+) => {
+  if (!Number.isInteger(eventId) || eventId <= 0) {
+    throw new AppError(400, "Invalid event ID");
+  }
+
+  const existingResult = await pool.query(
+    "SELECT * FROM events WHERE id = $1",
+    [eventId],
+  );
+  if (existingResult.rowCount === 0) {
+    throw new AppError(404, "Event not found");
+  }
+
+  const existingEvent = existingResult.rows[0];
+  if (existingEvent.organizer_id !== organizerId) {
+    throw new AppError(403, "Forbidden: you can only update your own events");
+  }
+
+  const { title, description, category, date, location, total_seats, price } =
+    payload;
+
+  let parsedDate: string | null = null;
+  if (date !== undefined && date !== null) {
+    const d = new Date(date);
+    if (Number.isNaN(d.getTime())) {
+      throw new AppError(400, "Invalid event date format");
+    }
+    parsedDate = d.toISOString();
+  }
+
+  let newAvailableSeats: number | null = null;
+  if (total_seats !== undefined && total_seats !== null) {
+    if (!Number.isInteger(total_seats) || total_seats <= 0) {
+      throw new AppError(400, "total_seats must be a positive integer");
+    }
+    const bookedSeats =
+      existingEvent.total_seats - existingEvent.available_seats;
+    if (total_seats < bookedSeats) {
+      throw new AppError(
+        400,
+        `total_seats cannot be less than already booked seats (${bookedSeats})`,
+      );
+    }
+    newAvailableSeats = total_seats - bookedSeats;
+  }
+
+  if (price !== undefined && price !== null && price < 0) {
+    throw new AppError(400, "price cannot be negative");
+  }
+
+  const result = await pool.query(
+    `
+    UPDATE events
+    SET
+      title = COALESCE($1, title),
+      description = COALESCE($2, description),
+      category = COALESCE($3, category),
+      date = COALESCE($4, date),
+      location = COALESCE($5, location),
+      total_seats = COALESCE($6, total_seats),
+      available_seats = COALESCE($7, available_seats),
+      price = COALESCE($8, price),
+      updated_at = NOW()
+    WHERE id = $9
+    RETURNING *;
+    `,
+    [
+      title?.trim() ?? null,
+      description?.trim() ?? null,
+      category?.trim() ?? null,
+      parsedDate,
+      location?.trim() ?? null,
+      total_seats ?? null,
+      newAvailableSeats,
+      price ?? null,
+      eventId,
+    ],
+  );
+
+  return result.rows[0];
+};
+
 export const eventService = {
   createEvent,
   getAllEvents,
   getSingleEvent,
+  updateEvent,
 };
