@@ -236,9 +236,42 @@ const updateEvent = async (
   return result.rows[0];
 };
 
+const deleteEvent = async (eventId: number, organizerId: number) => {
+  if (!Number.isInteger(eventId) || eventId <= 0) {
+    throw new AppError(400, "Invalid event ID");
+  }
+
+  const existingResult = await pool.query(
+    "SELECT id, organizer_id FROM events WHERE id = $1",
+    [eventId],
+  );
+  if (existingResult.rowCount === 0) {
+    throw new AppError(404, "Event not found");
+  }
+
+  if (existingResult.rows[0].organizer_id !== organizerId) {
+    throw new AppError(403, "Forbidden: you can only delete your own events");
+  }
+
+  const activeBookings = await pool.query(
+    "SELECT id FROM bookings WHERE event_id = $1 AND status = 'confirmed'",
+    [eventId],
+  );
+  if ((activeBookings.rowCount ?? 0) > 0) {
+    throw new AppError(
+      400,
+      "Cannot delete event with active confirmed bookings",
+    );
+  }
+
+  await pool.query("DELETE FROM events WHERE id = $1", [eventId]);
+  return null;
+};
+
 export const eventService = {
   createEvent,
   getAllEvents,
   getSingleEvent,
   updateEvent,
+  deleteEvent,
 };
