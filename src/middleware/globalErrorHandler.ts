@@ -8,12 +8,10 @@ const globalErrorHandler = (
   next: NextFunction,
 ) => {
   let statusCode = 500;
-  let message = `Internal Server Error`;
+  let message = "Internal Server Error";
 
   if (err instanceof AppError) {
     statusCode = err.statusCode;
-    message = err.message;
-  } else if (err instanceof Error) {
     message = err.message;
   }
 

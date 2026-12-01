@@ -8,7 +8,15 @@ import { pool } from "../db";
 const auth = (...roles: string[]) => {
   return async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const token = req.headers.authorization;
+      const authHeader = req.headers.authorization;
+      if (!authHeader) {
+        throw new AppError(401, "Unauthorized access!");
+      }
+
+      const token = authHeader.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : authHeader.trim();
+
       if (!token) {
         throw new AppError(401, "Unauthorized access!");
       }
@@ -20,23 +28,33 @@ const auth = (...roles: string[]) => {
         throw new AppError(401, "Invalid or expired token!");
       }
 
-      const user = await pool.query(
-        `
-        SELECT id, name, email, role FROM users
-        WHERE email = $1
-        `,
-        [decode.email],
-      );
-
-      if (user.rowCount === 0) {
-        throw new AppError(404, "User Not Found!");
+      if (!decode?.id) {
+        throw new AppError(401, "Invalid token payload!");
       }
 
-      if (roles.length && !roles.includes(user.rows[0].role)) {
+      const userResult = await pool.query(
+        `
+        SELECT id, name, email, role FROM users
+        WHERE id = $1
+        `,
+        [decode.id],
+      );
+
+      if (userResult.rowCount === 0) {
+        throw new AppError(401, "Invalid or expired token!");
+      }
+
+      const currentUser = userResult.rows[0];
+
+      if (roles.length && !roles.includes(currentUser.role)) {
         throw new AppError(403, "Forbidden! You do not have permission.");
       }
 
-      req.user = decode;
+      req.user = {
+        id: currentUser.id,
+        role: currentUser.role,
+      };
+
       next();
     } catch (error) {
       next(error);

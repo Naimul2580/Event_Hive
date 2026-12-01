@@ -17,13 +17,13 @@ interface EventQueryParams {
 }
 
 interface UpdateEventPayload {
-  title?: string | null;
-  description?: string | null;
-  category?: string | null;
-  date?: string | null;
-  location?: string | null;
-  total_seats?: number | null;
-  price?: number | null;
+  title?: string;
+  description?: string;
+  category?: string;
+  date?: string;
+  location?: string;
+  total_seats?: number;
+  price?: number;
 }
 
 const createEvent = async (
@@ -45,7 +45,8 @@ const createEvent = async (
     typeof location !== "string" ||
     !location.trim() ||
     typeof total_seats !== "number" ||
-    typeof price !== "number"
+    typeof price !== "number" ||
+    !Number.isFinite(price)
   ) {
     throw new AppError(400, "All event fields are required with valid types");
   }
@@ -66,8 +67,8 @@ const createEvent = async (
   const result = await pool.query(
     `
     INSERT INTO events (
-    title, description, category, date, location,
-    total_seats, available_seats, price, organizer_id
+      title, description, category, date, location,
+      total_seats, available_seats, price, organizer_id
     )
     VALUES ($1, $2, $3, $4, $5, $6, $6, $7, $8)
     RETURNING *
@@ -94,30 +95,23 @@ const getAllEvents = async (query: EventQueryParams) => {
   if (typeof query.search === "string" && query.search.trim()) {
     values.push(`%${query.search.trim()}%`);
     conditions.push(
-      `(e.title ILIKE $${values.length} OR e.location ILIKE $${values.length})`,
+      `(title ILIKE $${values.length} OR description ILIKE $${values.length})`,
     );
   }
 
   if (typeof query.category === "string" && query.category.trim()) {
     values.push(query.category.trim());
-    conditions.push(`e.category ILIKE $${values.length}`);
+    conditions.push(`category ILIKE $${values.length}`);
   }
 
   const whereClause =
     conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
 
   const result = await pool.query(
-    `SELECT
-       e.*,
-       json_build_object(
-         'id', u.id,
-         'name', u.name,
-         'email', u.email
-       ) AS organizer
-     FROM events e
-     JOIN users u ON e.organizer_id = u.id
+    `SELECT *
+     FROM events
      ${whereClause}
-     ORDER BY e.date ASC`,
+     ORDER BY created_at DESC`,
     values,
   );
 
@@ -173,10 +167,51 @@ const updateEvent = async (
   }
 
   const { title, description, category, date, location, total_seats, price } =
-    payload;
+    payload || {};
+
+  const hasAtLeastOneField =
+    title !== undefined ||
+    description !== undefined ||
+    category !== undefined ||
+    date !== undefined ||
+    location !== undefined ||
+    total_seats !== undefined ||
+    price !== undefined;
+
+  if (!hasAtLeastOneField) {
+    throw new AppError(400, "At least one updatable field must be provided");
+  }
+
+  if (title !== undefined && (typeof title !== "string" || !title.trim())) {
+    throw new AppError(400, "title must be a non-empty string");
+  }
+
+  if (
+    description !== undefined &&
+    (typeof description !== "string" || !description.trim())
+  ) {
+    throw new AppError(400, "description must be a non-empty string");
+  }
+
+  if (
+    category !== undefined &&
+    (typeof category !== "string" || !category.trim())
+  ) {
+    throw new AppError(400, "category must be a non-empty string");
+  }
+
+  if (
+    location !== undefined &&
+    (typeof location !== "string" || !location.trim())
+  ) {
+    throw new AppError(400, "location must be a non-empty string");
+  }
 
   let parsedDate: string | null = null;
-  if (date !== undefined && date !== null) {
+  if (date !== undefined) {
+    if (typeof date !== "string" || !date.trim()) {
+      throw new AppError(400, "Invalid event date format");
+    }
     const d = new Date(date);
     if (Number.isNaN(d.getTime())) {
       throw new AppError(400, "Invalid event date format");
@@ -185,23 +220,36 @@ const updateEvent = async (
   }
 
   let newAvailableSeats: number | null = null;
-  if (total_seats !== undefined && total_seats !== null) {
-    if (!Number.isInteger(total_seats) || total_seats <= 0) {
+  if (total_seats !== undefined) {
+    if (
+      typeof total_seats !== "number" ||
+      !Number.isInteger(total_seats) ||
+      total_seats <= 0
+    ) {
       throw new AppError(400, "total_seats must be a positive integer");
     }
-    const bookedSeats =
-      existingEvent.total_seats - existingEvent.available_seats;
-    if (total_seats < bookedSeats) {
+
+    const soldResult = await pool.query(
+      `SELECT COALESCE(SUM(tickets_booked), 0)::int AS sold
+       FROM bookings
+       WHERE event_id = $1 AND status = 'confirmed'`,
+      [eventId],
+    );
+    const sold: number = soldResult.rows[0].sold;
+
+    if (total_seats < sold) {
       throw new AppError(
         400,
-        `total_seats cannot be less than already booked seats (${bookedSeats})`,
+        `total_seats cannot be less than already booked seats (${sold})`,
       );
     }
-    newAvailableSeats = total_seats - bookedSeats;
+    newAvailableSeats = total_seats - sold;
   }
 
-  if (price !== undefined && price !== null && price < 0) {
-    throw new AppError(400, "price cannot be negative");
+  if (price !== undefined) {
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0) {
+      throw new AppError(400, "price must be a non-negative number");
+    }
   }
 
   const result = await pool.query(
@@ -221,11 +269,11 @@ const updateEvent = async (
     RETURNING *;
     `,
     [
-      title?.trim() ?? null,
-      description?.trim() ?? null,
-      category?.trim() ?? null,
+      title !== undefined ? title.trim() : null,
+      description !== undefined ? description.trim() : null,
+      category !== undefined ? category.trim() : null,
       parsedDate,
-      location?.trim() ?? null,
+      location !== undefined ? location.trim() : null,
       total_seats ?? null,
       newAvailableSeats,
       price ?? null,

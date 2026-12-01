@@ -1,7 +1,7 @@
 import bcrypt from "bcryptjs";
 import AppError from "../../utils/appError";
 import { pool } from "../../db";
-import jwt from "jsonwebtoken";
+import jwt, { type SignOptions } from "jsonwebtoken";
 import config from "../../config";
 
 interface SignUpPlayload {
@@ -30,6 +30,12 @@ const signupUser = async (payloay: SignUpPlayload) => {
     throw new AppError(400, "Name, email, and password are required");
   }
 
+  if (role !== undefined && role !== null) {
+    if (typeof role !== "string" || !["attendee", "organizer"].includes(role)) {
+      throw new AppError(400, "Role must be either attendee or organizer");
+    }
+  }
+
   const normalizedEmail = email.trim().toLowerCase();
 
   const existing = await pool.query(
@@ -50,7 +56,7 @@ const signupUser = async (payloay: SignUpPlayload) => {
     INSERT INTO users (name, email, password, role)
     VALUES ($1, $2, $3, COALESCE($4, 'attendee')) RETURNING *;
     `,
-    [name, email, hashPassword, role],
+    [name.trim(), normalizedEmail, hashPassword, role ?? null],
   );
 
   delete result.rows[0].password;
@@ -90,17 +96,17 @@ const loginUSer = async (payload: loginPayload) => {
 
   const jwtPayload = {
     id: user.rows[0].id,
-    name: user.rows[0].name,
-    email: user.rows[0].email,
     role: user.rows[0].role,
   };
 
-  const accessToken = jwt.sign(jwtPayload, config.secret_key, {
-    expiresIn: "1d",
-  });
+  const signOptions: SignOptions = {
+    expiresIn: config.jwt_expires_in as NonNullable<SignOptions["expiresIn"]>,
+  };
+
+  const accessToken = jwt.sign(jwtPayload, config.secret_key, signOptions);
 
   delete user.rows[0].password;
-  return { accessToken, user: user.rows[0] };
+  return { token: accessToken, user: user.rows[0] };
 };
 
 export const authService = {
