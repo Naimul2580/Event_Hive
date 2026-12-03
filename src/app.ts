@@ -5,7 +5,8 @@ import express, {
 } from "express";
 import globalErrorHandler from "./middleware/globalErrorHandler";
 import { userRoute } from "./modules/auth/auth.routes";
-import { eventRoute } from "./modules/booking/event.routes";
+import { eventRoute } from "./modules/event/event.routes";
+import { bookingRoute } from "./modules/booking/booking.route";
 
 const app: Application = express();
 
@@ -23,6 +24,7 @@ app.get("/", (req: Request, res: Response) => {
 
 app.use("/api/v1/auth", userRoute);
 app.use("/api/v1/events", eventRoute);
+app.use("/api/v1/bookings", bookingRoute);
 
 app.use(globalErrorHandler);
 export default app;
